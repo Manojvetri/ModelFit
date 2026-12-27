@@ -44,7 +44,9 @@ function render() {
     link.href = 'https://ollama.com/download';
     link.target = '_blank';
     link.rel = 'noopener';
-    notice.append('Start the Ollama desktop app to download and run models. ',link);
+    notice.append(state.models.some(model => model.fallbackReady)
+      ? 'Ollama is offline. Models marked llama.cpp ready can still run. '
+      : 'Start Ollama to download models, or configure a local GGUF for llama.cpp. ',link);
   }
   if (feedback) notice.append(element('div',feedback));
   const visible = models.filter(model => !$('fits').checked || model.fit.endsWith('fit'));
@@ -56,9 +58,10 @@ function render() {
     top.append(title,element('span',model.fit,'pill' + (model.fit.endsWith('fit') ? ' good' : '')));
     const actions = element('div',undefined,'actions');
     const button = element('button',model.installed ? 'Run model →' : '↓ Download');
-    button.disabled = !online || (!model.installed && model.fit === 'Disk space low');
+    button.disabled = !model.installed && (!online || model.fit === 'Disk space low');
     button.onclick = model.installed ? () => openRunner(model) : () => download(model,button);
     actions.append(button);
+    if (model.fallbackReady) actions.append(element('small','llama.cpp ready'));
     if (model.job && !model.installed) {
       actions.append(element('small',model.job.error || model.job.status +
         (model.job.progress == null ? '' : ' · ' + model.job.progress + '%')));
@@ -110,7 +113,8 @@ $('prompt-form').addEventListener('submit', async event => {
   $('reply').textContent = 'Running locally…';
   try {
     const data = await api('/api/chat',{model:selected.id,prompt:$('prompt').value});
-    $('reply').textContent = data.reply || 'The model returned an empty response.';
+    $('reply').textContent = data.reply ? data.runtime + '\n\n' + data.reply
+      : 'The model returned an empty response.';
   } catch (error) {
     $('reply').textContent = error.message;
   } finally {

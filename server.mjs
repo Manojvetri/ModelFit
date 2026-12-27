@@ -4,6 +4,7 @@ import path from 'node:path';
 import {readFile, statfs} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
+import {fallbackModel, runFallback} from './llama.mjs';
 
 const exec = promisify(execFile);
 const port = Number(process.env.MODELFIT_PORT || 8765);
@@ -131,10 +132,13 @@ http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && url.pathname === '/api/status') {
       const [host, installed] = await Promise.all([hardware(), installedModels().catch(() => null)]);
-      return send(res, 200, {host, online:installed !== null, models:catalog.map(model => {
-        const ready = installed?.includes(model.id) ?? false;
-        return {...model, installed:ready, fit:fit(model,host,ready), job:jobs.get(model.id)};
-      })});
+      const models = await Promise.all(catalog.map(async model => {
+        const inOllama = installed?.includes(model.id) ?? false;
+        const fallbackReady = Boolean(await fallbackModel(model.id));
+        const ready = inOllama || fallbackReady;
+        return {...model, installed:ready, fallbackReady, fit:fit(model,host,ready), job:jobs.get(model.id)};
+      }));
+      return send(res, 200, {host, online:installed !== null, models});
     }
     if (req.method !== 'POST' || !['/api/pull','/api/chat'].includes(url.pathname)) {
       return send(res,404,{error:'Route not found.'});
@@ -147,8 +151,8 @@ http.createServer(async (req, res) => {
     const model = catalog.find(item => item.id === body.model);
     if (!model) return send(res,400,{error:'Select a model from the catalog.'});
     const installed = await installedModels().catch(() => null);
-    if (!installed) return send(res,503,{error:'Start Ollama on your laptop, then refresh.'});
     if (url.pathname === '/api/pull') {
+      if (!installed) return send(res,503,{error:'Start Ollama on your laptop, then refresh.'});
       if (installed.includes(model.id)) return send(res,200,{status:'Installed'});
       if (activePull) return send(res,409,{error:'Another model is downloading.'});
       const host = await hardware();
@@ -156,17 +160,33 @@ http.createServer(async (req, res) => {
       void pull(model.id);
       return send(res,202,{status:'Download started'});
     }
-    if (!installed.includes(model.id)) return send(res,409,{error:'Download this model first.'});
     if (typeof body.prompt !== 'string' || !body.prompt.trim() || body.prompt.length > 4000) {
       return send(res,400,{error:'Enter a prompt of up to 4,000 characters.'});
     }
-    const response = await fetch(ollama + '/api/chat',{method:'POST',
-      headers:{'Content-Type':'application/json'}, signal:AbortSignal.timeout(300000),
-      body:JSON.stringify({model:model.id,messages:[{role:'user',content:body.prompt}],
-        stream:false,options:{num_ctx:2048,num_predict:256}})});
-    const result = await response.json();
-    if (!response.ok) return send(res,502,{error:result.error || 'Model could not run.'});
-    return send(res,200,{reply:result.message?.content || ''});
+    const fallback = await fallbackModel(model.id);
+    if (installed?.includes(model.id)) {
+      try {
+        const response = await fetch(ollama + '/api/chat',{method:'POST',
+          headers:{'Content-Type':'application/json'},
+          signal:AbortSignal.timeout(fallback ? 45000 : 300000),
+          body:JSON.stringify({model:model.id,messages:[{role:'user',content:body.prompt}],
+            stream:false,options:{num_ctx:2048,num_predict:256}})});
+        const result = await response.json();
+        const reply = result.message?.content;
+        if (!response.ok || typeof reply !== 'string' || !reply.trim()) {
+          throw Error(result.error || 'Ollama returned no text.');
+        }
+        return send(res,200,{reply,runtime:'Ollama'});
+      } catch (error) {
+        if (!fallback) return send(res,502,{error:error.message});
+        console.warn('Ollama failed, switching to llama.cpp:', error.message);
+      }
+    }
+    if (fallback) {
+      try { return send(res,200,await runFallback(fallback,body.prompt)); }
+      catch (error) { return send(res,502,{error:error.message}); }
+    }
+    return send(res,409,{error:'Download this model with Ollama or configure a local GGUF for llama.cpp.'});
   } catch (error) {
     if (res.headersSent) return res.end();
     send(res,500,{error:error.message});
