@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModelFit | Local model dashboard</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body><header><div class="wrap bar"><a class="brand" href="/"><span class="mark">↗</span> ModelFit</a><span id="runtime" class="runtime" aria-live="polite">Checking Ollama…</span></div></header>
+<main class="wrap">
+<section class="hero"><div class="hero-copy"><h1>Find the right model<br>for your <em>machine.</em></h1><p>See what fits your GPU and memory. Download a model and try a prompt on this laptop.</p><button id="scan" class="primary">↻ &nbsp; Refresh hardware</button></div><div class="art" aria-hidden="true"><div class="orbit o1"></div><div class="orbit o2"></div><div class="orbit o3"></div><div class="chip"><div><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div></section>
+<section aria-labelledby="hardware-title"><div class="section-head"><h2 id="hardware-title">Your hardware</h2><span id="scanned">Waiting for scan</span></div><div id="hardware" class="hardware"><p>Reading devices…</p></div></section>
+<section aria-labelledby="models-title"><div class="section-head catalog-head"><div><h2 id="models-title">Model catalog</h2><p>Estimated memory fit at a 2,048-token context.</p></div><label class="filter"><input type="checkbox" id="fits"> Show models that fit</label></div>
+<div id="notice" role="status"></div><div id="models" class="models"></div></section>
+<footer>Hardware checks and inference requests stay on this laptop. Model downloads use the Ollama registry.</footer>
+</main>
+<dialog id="runner"><div class="dialog-head"><h2 id="runner-title">Run model</h2><form method="dialog"><button aria-label="Close">×</button></form></div><form id="prompt-form"><label for="prompt">Prompt</label><textarea id="prompt" maxlength="4000" rows="4" required placeholder="Ask a question…"></textarea><button id="send" class="primary">Run prompt →</button></form><pre id="reply" aria-live="polite"></pre></dialog>
+</body></html>
